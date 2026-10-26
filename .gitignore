@@ -1,0 +1,12 @@
+# Only regenerable cache/junk files are ignored.
+# The exe, source, docs and data are kept in git as backups.
+
+# MATLAB autosave / crash logs (regenerable)
+*.asv
+*.mlappinstall
+SLXPRJ/
+
+# OS junk
+Thumbs.db
+.DS_Store
+Desktop.ini
