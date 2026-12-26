@@ -1,147 +1,133 @@
-# GDS Deconv v1.0 — Development Guide
+# GDS Deconv v1.1.0 — Development Guide
 
-This guide is for researchers who want to **continue developing** the GDS
-Deconv tool. It describes the architecture, the test suite, the known
-quirks inherited from the paper's scripts, and how to build the exe.
-Everything you need is in this folder.
+GDS Deconv processes depth–intensity data from glow discharge spectrometry
+(GDS), including glow discharge mass spectrometry (GDMS) and glow discharge
+optical emission spectrometry (GDOES). Both use the same MRI–CRAS forward
+model and TV–Tikhonov inverse workflow.
 
-## 1. Project overview
+## 1. Modules
 
-GDS Deconv turns the paper's validated MATLAB scripts (MRI–CRAS forward
-model + two-step TV–Tikhonov inverse framework) into a no-code GUI
-application, with three modules:
+| Module | Current source entry | Purpose |
+|---|---|---|
+| M1 **Experimental Deconvolution** | `runM1()` | Estimate the profile from measured data in two stages. Compare with the entered reference and check forward-model consistency. |
+| M2 **Forward Model Comparison** | `runM2()` | Build an entered model stack, apply MRI and CRAS using manually supplied physical parameters, overlay the result on the data, and report forward-convolution RMSE. |
+| M3 **Simulation** | `runM3()` | Use a known synthetic structure to generate a clean profile, optionally add Gaussian noise, and evaluate the reconstruction. |
 
-| Module | Source scripts | Purpose |
-|--------|---------------|---------|
-| **M1 Experimental Deconvolution** (core) | `MRI_CRA_total_final_real_1.m` | Load a measured depth profile → two-step deconvolution → square-wave reconstruction + second-convolution validation |
-| **M2 Forward Convolution Fitting** | `MRI_CRA_conv_experiment_1.m`, `fit_paremeter.m`, `fit_ab1.m` | Build a square-wave multilayer → MRI+CRAS convolution → overlay with experimental data → fit physical params (b, p, σ₀, σₖ) |
-| **M3 Simulation Mode** | `MRI_CRA_total_final.m`, `Gaussion_noise.m` | Synthetic multilayer + Gaussian noise → full forward+inverse pipeline → reproduce the paper's numerical experiments |
+These entry points are nested functions in `src/GDS_Deconv_Tool.m`. M2 has no
+physical-parameter optimizer. The external `MRI_CRA_conv_experiment_1.m`
+script is a forward reference for the parity tests. The GUI does not invoke
+the original paper scripts.
 
-The GUI is a single-file MATLAB `uifigure` app (English UI). Regularization
-parameters are entered manually (paper presets included) or optimized by a
-genetic algorithm.
+## 2. Architecture
 
-## 2. Directory layout
+- The GUI shares model inputs across its three tabs. `prepCommon()` builds the
+  layer profile and matrices and checks the experimental grid length for M1
+  and M2. M1's individual layers define reference diagnostics. The inverse
+  stages receive the measured profile, matrices, and regularization settings.
+  `wide` in `deconv_step()` normalizes the error trace.
+- `src/engine/` implements layer construction, MRI and CRAS matrices,
+  interpolation, TV–Tikhonov solver steps, and GA. Only deterministic cases
+  specified below are covered by parity comparisons. The tests use an absolute
+  numerical tolerance of 10⁻¹⁰. Case D also checks exact iteration counts.
+- The GUI exposes `loadDirect`, `getPlot`, and `exportDirect` for scripted
+  data loading and tests. Plot labels explain each curve's meaning. Export
+  names and persisted curve-selection keys retain the established identifiers.
+- `../General/sample_data.xlsx` is the public experimental example. Columns 8
+  and 9 contain depth and intensity. `sample_data/` carries the developer
+  workbook.
 
-```
-Design/
-├── Development_Guide.md          # this file
-├── compile_GDS_Deconv.m          # builds dist/GDS_Deconv_v1_0.exe (MATLAB Compiler)
-├── sample_data/
-│   └── 实验原始时间-浓度数据与转换深度谱.xlsx   # paper experimental data (cols 8/9)
-├── src/
-│   ├── GDS_Deconv_Tool.m         # GUI: 3 tabs, all modules functional.
-│   │                             #   Nested functions share an `app` struct;
-│   │                             #   app.loadDirect hook (live nested handle)
-│   │                             #   enables headless/scripted data load (used by tests).
-│   └── engine/                   # numerical core — verbatim port of the paper scripts
-│       ├── build_layers.m        # square-wave multilayer builder (firstHigh toggle)
-│       ├── mri_matrix.m          # MRI resolution matrix c (4 σ(z) models)
-│       ├── cras_matrix.m         # CRAS crater matrix A (p<1 / p=1 / p>1), row-normalized
-│       ├── deconv_step.m         # one TV–Tikhonov Newton stage (shared CRAS/MRI, early stop)
-│       ├── preprocess_data.m     # non-finite removal + spline interp to 0:inddis:max + clip
-│       └── ga_optimize.m         # GA for (α, β); 2 source bugs fixed (documented in header)
-└── tests/                        # see §5
-```
+## 3. GA settings and revisions
 
-## 3. Architecture
+Each GA call searches one TV–Tikhonov pair (α, β). M1 and M3 call it once
+for CRAS and once for MRI, holding the MRI–CRAS physical parameters fixed.
 
-Two layers, strictly separated:
+| Setting | GUI defaults | Standalone `ga_optimize` fallbacks |
+|---|---|---|
+| Population | 40 | 80 |
+| Generations | 20 | 50 |
+| α bounds | 0.01–0.5 | 10⁻⁴–10⁻¹ |
+| β bounds | 0.01–0.3 | 10⁻⁴–10⁻¹ |
 
-1. **Engine layer** (`src/engine/`, 6 functions) — a **bit-exact port** of
-   the paper's MATLAB code. No GUI dependencies. The algorithmic source of
-   truth is the paper's scripts; every engine function reproduces them
-   exactly (verified by the parity tests below). If you change numerical
-   behavior here, you break parity with the paper — do so only deliberately.
-2. **GUI layer** (`src/GDS_Deconv_Tool.m`) — one uifigure app with a
-   tab group (3 tabs). UI callbacks gather parameters into the engine's
-   argument convention, call the engine, and plot results. Export
-   (PNG/JPG/TIFF figures, Excel/CSV/TXT data) remembers the last choice via
-   `getpref`/`setpref`. The `app.loadDirect` nested handle lets tests drive
-   data loading without file dialogs.
+The GUI passes its adjustable values via `gaOpts()`; the presets do not
+select different GA search settings. Each call draws scalar mutation and
+crossover probabilities internally from 0.001–0.1 and 0.7–0.9, respectively.
+Standalone calls can set `opts.seed`. The GUI does not pass it. The simulation
+noise seed initializes the random stream used by noise and any subsequent GA.
 
-## 4. Running from source
+`ga_optimize.m` corrects fitness-index clobbering in the original scripts
+and uses scalar probability draws instead of vector comparisons. As in the
+original crossover operator, its crossover point is always the first of
+the two genes, so only α is exchanged. The paper's GA run settings require
+separate author verification.
 
-Requires MATLAB **R2023b or newer**.
+## 4. Run from source
 
-```matlab
-cd Design/src
-GDS_Deconv_Tool        % engine/ is added to the path automatically
-```
-
-## 5. Test suite (`tests/`)
-
-| Test | What it checks |
-|------|----------------|
-| `test_forward_parity.m` | engine forward model vs. reference outputs of the original scripts — bit-exact |
-| `test_deconv_parity.m` | full M1 pipeline (real_1) vs. reference — bit-exact, iteration counts match |
-| `test_ga.m` | GA mechanics and convergence |
-| `test_e2e_gui.m` | headless GUI drive of all 3 modules |
-| `test_render.m`, `ui_pixels.m`, `ui_fit_check.m`, `ui_measure.m`, `ui_snapshot.m`, `ui_loose.m` | layout/render verification (exportapp screenshots + pixel analysis) |
-| `test_export.m`, `test_dpi.m` | export paths and figure DPI |
-| `test_bisect_app.m`, `verify_fixes.m` | regression bisection / fix verification helpers |
-
-**Reference data for the parity tests.** `make_reference.m` regenerates the
-reference `.mat` files by running the *original* paper scripts — those are
-**not part of this repository** (external read-only material). The header of
-`make_reference.m` documents where they are copied from and the two patches
-required to run them (the `readtable` line removed; `cons=35 → cons=5`, see
-§6). Without the original scripts and the reference cache, the parity tests
-cannot run; all other tests are self-contained.
-
-## 6. Known quirks inherited from the source scripts
-
-Documented in the file headers — keep them in mind when touching the engine:
-
-- `cras_matrix.m`: the `tcra` grid must be **colon-generated** (not
-  `linspace`) for bit parity with the original code.
-- `MRI_CRA_conv_experiment_1.m` is broken as written: with `cons = 35` and
-  `inddis = 1` the resolution window exceeds the profile length and the
-  matrix multiplication fails. The GUI uses `cons = 5` (the same value as
-  the companion script `fit_ab1.m`).
-- The original GA scripts had two bugs (fitness written only at the last
-  individual; vector-valued mutation/crossover parameters) — fixed and
-  documented in `src/engine/ga_optimize.m`.
-
-## 7. Building the exe
-
-`compile_GDS_Deconv.m` builds the standalone program with MATLAB Compiler
-(requires the Compiler toolbox):
+From the repository root in MATLAB R2023b or later:
 
 ```matlab
-cd Design
-matlab -batch "compile_GDS_Deconv"
+addpath(fullfile(pwd, 'Design', 'src'))
+GDS_Deconv_Tool
 ```
 
-Notes:
+## 5. Tests
 
-- `mcc` output names **cannot contain dots** → `v1.0` becomes `v1_0` in the
-  exe file name (`strrep` in the script). The window title carries the
-  dotted version.
-- The script deletes old `.exe`/`.prj` from `dist/` first — `dist/` keeps
-  **only the current version**. When you release a new version, bump `ver`
-  in the script *and* the window title, and re-copy the exe to `General/`.
-- End users need the free **MATLAB Runtime R2023b**; the launcher points
-  them to the download on first start.
+Run from the repository root in MATLAB:
 
-## 8. R2023b uifigure layout pitfalls (do not regress)
+```matlab
+addpath(fullfile(pwd, 'Design', 'tests'))
+test_ga
+test_e2e_gui
+test_export
+test_forward_parity
+test_deconv_parity
+```
 
-All of these were hit and fixed during development; the layout tests above
-guard them:
+| Test | Coverage |
+|---|---|
+| `test_ga` | Seeded GA search bounds, best-fitness trace, and CRAS re-convolution with the public sample. |
+| `test_e2e_gui` | Real preset and RUN callbacks and status labels for all three modules, using the public sample. |
+| `test_export` | Curve visibility, GA control enablement, stable workbook headers, and PNG export. |
+| `test_forward_parity` | Forward kernels and profiles for cases A–C. |
+| `test_deconv_parity` | Preprocessing, two-stage reconstruction, re-convolution, and iteration counts for case D. |
 
-1. `uitabgroup` inside a `uigridlayout` cell does not stretch → attach the
-   tab group directly to the figure with `Units='normalized';
-   Position=[0 0 1 1]`; center the window manually via
-   `get(groot,'ScreenSize')` (`movegui` is unreliable in `-batch`).
-2. A grid child given only `Layout.Row` auto-places into column 1 → always
-   set `Layout.Column` (or spans) for every grid child.
-3. Fixed ~10 px spacer columns inside fit-height panels get force-stretched
-   to ~41 px → keep total fixed column widths ≥ 60 px; numeric fields are
-   right-aligned, so right-edge overflow hides the tail of the value.
-4. Position-handle trees are **not** the render truth → verify layout with
-   `exportapp` PNG + pixel analysis (see `test_bisect_app.m`,
-   `ui_fit_check.m`).
+GUI and figure tests require a session that can render MATLAB figures.
+For layout diagnostics, run `ui_snapshot`, `ui_measure`, `ui_fit_check`,
+`test_bisect_app`, `test_dpi`, `test_render`, and `verify_fixes`.
+`ui_pixels` analyzes the output of `ui_measure` and `ui_loose` analyzes
+the output of `test_bisect_app`. To keep test images in a chosen folder,
+set `GDS_DECONV_TEST_OUTPUT_DIR`. The default is a subfolder of MATLAB's
+temporary directory.
 
----
+**External references.** Set `GDS_DECONV_REFERENCE_DIR` to a folder holding
+the four reference MAT-files. Set `GDS_DECONV_REFERENCE_SOURCE_DIR` to a
+folder holding the original scripts and the matching workbook named
+`paper_data.xlsx`. Case D also needs that workbook. Missing assets produce
+`SKIPPED` messages. Neither the original scripts nor the reference MAT-files
+are distributed here. To generate the references, set both variables and run
+`make_reference` in the same MATLAB session after adding `Design/tests` to
+the path. The script runs the external originals. It removes the unused
+spreadsheet import and changes `cons` from 35 to 5 for case B so its window
+fits the grid, and points case D at the supplied workbook.
 
-*Bug reports / questions: please open an issue on the project's GitHub page.*
+## 6. Build the Windows executable
+
+Use MATLAB R2023b with MATLAB Compiler. From the repository root in MATLAB:
+
+```matlab
+addpath(fullfile(pwd, 'Design'))
+compile_GDS_Deconv
+```
+
+The default output is `Design/dist/GDS_Deconv_v1_1_0.exe`. After a successful
+build, the default directory retains the current GDS Deconv build. Pass an
+output directory to `compile_GDS_Deconv` to stage elsewhere. The shipped v1.1.0
+binary and guides are in `General/`. Verify the compiled window title for
+each release. Users need MATLAB Runtime R2023b.
+
+## 7. R2023b layout notes
+
+- Parent the tab group directly to the `uifigure` and use normalized position.
+- Specify row and column for grid children. Narrow fixed spacers in fit-height
+  grids can stretch.
+- Inspect rendered `exportapp` PNGs when validating layout. Position handles
+  alone cannot establish what the user sees.

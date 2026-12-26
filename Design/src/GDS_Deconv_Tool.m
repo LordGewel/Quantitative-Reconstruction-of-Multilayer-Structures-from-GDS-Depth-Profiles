@@ -2,15 +2,16 @@ function app = GDS_Deconv_Tool()
 %GDS_DECONV_TOOL GDS Deconv - MRI-CRAS Depth Profile Reconstruction Tool.
 %   GUI for the paper's MRI-CRAS inverse framework:
 %     Tab 1  Experimental Deconvolution  (MRI_CRA_total_final_real_1.m)
-%     Tab 2  Forward Fitting             (MRI_CRA_conv_experiment_1.m, cons=5)
+%     Tab 2  Forward Model Comparison    (manual physical parameters)
 %     Tab 3  Simulation                   (MRI_CRA_total_final.m / Gaussion_noise.m)
-%   All numerics live in src/engine/ (verified bit-exact vs the originals).
+%   Accepts depth-intensity profiles from glow discharge spectrometry (GDS),
+%   including GDMS and GDOES. GA searches a TV-Tikhonov pair per inverse stage.
 %
 %   State (params, layer structure, data) is shared across tabs; handlers
 %   are NESTED functions so they share `app`.
 
 app = struct();
-app.version = 'v1.0';
+app.version = 'v1.1.0';
 
 % engine functions must be reachable no matter how MATLAB was started
 % (fixes "undefined function build_layers" when launching from src/ only)
@@ -45,7 +46,7 @@ app.tg = uitabgroup(app.fig);
 app.tg.Units = 'normalized';
 app.tg.Position = [0 0 1 1];
 app.tabExp = uitab(app.tg, 'Title', 'Experimental Deconvolution');
-app.tabFit = uitab(app.tg, 'Title', 'Forward Fitting');
+app.tabFit = uitab(app.tg, 'Title', 'Forward Model Comparison');
 app.tabSim = uitab(app.tg, 'Title', 'Simulation');
 
 app.ui = struct( ...
@@ -92,7 +93,7 @@ syncAll();
         lbl = uilabel(pg, 'Text', 'Preset:', 'FontSize', 10);
         lbl.Layout.Row = 1;
         dd = uidropdown(pg, 'FontSize', 10, 'Items', {'(custom)', ...
-            'Real-data GDMS (M1)', 'Forward fitting (M2)', ...
+            'Real-data GDMS (M1)', 'Forward model comparison (M2)', ...
             '3 nm simulation (M3)', 'Noisy simulation (M3)'}, ...
             'ValueChangedFcn', @(s,~) onPreset(s.Value));
         dd.Layout.Row = 1;  dd.Layout.Column = 2;
@@ -107,7 +108,7 @@ syncAll();
         if mod == 3
             buildSimGroup(left, r);              r = r + 1;   % ---- noise ----
         end
-        if mod ~= 2                              % M2 = forward fitting: no deconvolution
+        if mod ~= 2                              % M2 runs forward comparison only
             buildRegGroup(left, r);              r = r + 1;   % ---- reg params ----
         end
         buildRunRow(left, r, mod);               % ---- RUN / Stop ----
@@ -131,7 +132,7 @@ syncAll();
             'ButtonPushedFcn', @onExportData);
         bd.Layout.Column = 2;
 
-        cn = curveNames(mod);                        % curve show/hide checkboxes
+        cn = curveLabels(mod);                       % curve show/hide checkboxes
         cg = uigridlayout(right);
         cg.Padding = [0 0 0 0];                      % full height to the boxes
         cg.Layout.Row = 3;  cg.ColumnWidth = repmat({'fit'}, 1, numel(cn));
@@ -182,7 +183,9 @@ syncAll();
     end
 
     function buildLayerGroup(left, row, mod)
-        gp = uipanel(left, 'Title', 'Layer Structure (nm)', 'FontSize', 10);
+        titles = {'Reference Layer Structure (nm)', 'Model Layer Structure (nm)', ...
+                  'Ground-truth Layer Structure (nm)'};
+        gp = uipanel(left, 'Title', titles{mod}, 'FontSize', 10);
         gp.Layout.Row = row;
         lg = uigridlayout(gp);
         lg.Padding = [10 2 10 3];  lg.ColumnWidth = {'1x'};
@@ -207,6 +210,13 @@ syncAll();
 
         g.lblTot = uilabel(lg, 'Text', '', 'FontSize', 9, 'FontColor', [0.2 0.2 0.2]);
         g.lblTot.Layout.Row = 3;
+        if mod == 1
+            guidance = ['Match total depth to the data. Individual layers define a reference,\n' ...
+                        'not an inverse prior. Reference RMSE measures true error only\n' ...
+                        'when the reference is the known ground truth.'];
+            g.tbl.Tooltip = sprintf(guidance);
+            g.lblTot.Tooltip = g.tbl.Tooltip;
+        end
         g.mod = mod;
         app.ui.lay(end+1) = g; %#ok<AGROW>
     end
@@ -419,7 +429,7 @@ syncAll();
                 app.P = setp(app.P, 1,1e-5,1e-5,2.5,0.014,0.05,35,6,1.11,2, ...
                              0.37,0.18,0.12,0.62,500);
                 app.tn = [25.9 24.7 26.5 24.0 26.9 24.3 26.6 25.2 27.4 25.4 27.2 25.1 27.8 25.9 27.8 105];
-            case 'Forward fitting (M2)'
+            case 'Forward model comparison (M2)'
                 app.P = setp(app.P, 1,1e-5,1e-5,5.6,0.02369,0.05,5,36.8,0,2, ...
                              0.01,0.2,0.12,0.62,500);
                 app.tn = [25.9 24.7 26.5 24.0 26.9 24.3 26.6 25.2 27.4 25.4 27.2 25.1 27.8 25.9 27.8 105];
@@ -492,10 +502,10 @@ syncAll();
         P = app.panels(1);
         plotResult(1, P.ax, S, S.dataI, fM, sec);
         setStatus(sprintf(['M1 done (CRAS: alpha=%.4g, beta=%.4g;  MRI: alpha=%.4g, beta=%.4g)\n' ...
-            '  crater deconv error = %.4g %%  (%d iters)\n' ...
-            '  MRI deconv error    = %.4g %%\n' ...
-            '  second-conv error   = %.4g %%  (%d iters)'], ...
-            aC, bC, aM, bM, e1, ic1.genRun, e2, e3, ic2.genRun));
+            '  CRAS-stage reference RMSE  = %.4g %%  (%d CRAS iters)\n' ...
+            '  Final-profile reference RMSE = %.4g %%  (%d MRI iters)\n' ...
+            '  Re-convolution RMSE vs measured data = %.4g %%'], ...
+            aC, bC, aM, bM, e1, ic1.genRun, e2, ic2.genRun, e3));
     end
 
     function runM2()
@@ -508,7 +518,7 @@ syncAll();
         P = app.panels(2);
         plotResult(2, P.ax, S, S.dataI, [], fit);
         title(P.ax, 'Forward convolution vs experimental data');
-        setStatus(sprintf(['M2 done. convolution error = %.4g %%\n' ...
+        setStatus(sprintf(['M2 done. Forward convolution RMSE = %.4g %%\n' ...
             '  b=%g, p=%g, sig0=%g, sigk=%g, cons=%g, sigma model=%s'], ...
             e, app.P.b, app.P.p, app.P.sig0, app.P.sigk, app.P.cons, app.P.sigModel));
     end
@@ -542,10 +552,10 @@ syncAll();
         P = app.panels(3);
         plotResult(3, P.ax, S, noisy, fM, sec);
         setStatus(sprintf(['M3 done (SD=%g, seed=%g, CRAS: alpha=%.4g, beta=%.4g;  MRI: alpha=%.4g, beta=%.4g)\n' ...
-            '  crater deconv error = %.4g %%  (%d iters)\n' ...
-            '  MRI deconv error    = %.4g %%\n' ...
-            '  second-conv error   = %.4g %%  (%d iters)'], ...
-            app.noise, app.seed, aC, bC, aM, bM, e1, ic1.genRun, e2, e3, ic2.genRun));
+            '  CRAS-stage reference RMSE  = %.4g %%  (%d CRAS iters)\n' ...
+            '  Final-profile reference RMSE = %.4g %%  (%d MRI iters)\n' ...
+            '  Re-convolution RMSE vs clean synthetic data = %.4g %%'], ...
+            app.noise, app.seed, aC, bC, aM, bM, e1, ic1.genRun, e2, ic2.genRun, e3));
     end
 
     function S = prepCommon(mod)
@@ -644,8 +654,10 @@ syncAll();
                 'No data', 'Icon', 'warning');
             return
         end
+        labels = curveLabels(t);
+        [~, indices] = ismember(L.names, curveNames(t));
         [indx, ok] = listdlg('Name', 'Select curves to export', ...
-            'ListString', L.names, 'InitialValue', find(prefSel(L.names)), ...
+            'ListString', labels(indices), 'InitialValue', find(prefSel(L.names)), ...
             'SelectionMode', 'multiple', 'PromptString', 'Curves:', ...
             'OKString', 'Export', 'CancelString', 'Cancel', 'ListSize', [220 108]);
         if ~ok || isempty(indx), return; end
@@ -691,7 +703,7 @@ syncAll();
     end
 
     function plotResult(mod, ax, S, dataLine, fM, sec)
-        % legend order / names per paper convention:
+        % Keep the original series names for export and saved preferences:
         %   M1 & M3 : data, layer structure, second convolution, deconvolution
         %   M2      : data, layer structure, fitting
         hold(ax, 'on');
@@ -714,7 +726,9 @@ syncAll();
         end
         hold(ax, 'off');
         hp = [hpCell{:}];                        % graphics array (never from [])
-        lgd = legend(ax, leg);
+        labels = curveLabels(mod);
+        [~, indices] = ismember(leg, curveNames(mod));
+        lgd = legend(ax, hp, labels(indices));
         lgd.ItemHitFcn = @(~, ev) onLegendHit(mod, ev.Peer);  % click = show/hide
         xlabel(ax, 'Depth z (nm)');
         ylabel(ax, 'Normalised intensity (a.u.)');
@@ -752,6 +766,17 @@ syncAll();
             names = {'data', 'layer structure', 'fitting'};
         else
             names = {'data', 'layer structure', 'second convolution', 'deconvolution'};
+        end
+    end
+
+    function labels = curveLabels(mod)
+        switch mod
+            case 1
+                labels = {'measured data', 'reference', 're-convolution', 'reconstruction'};
+            case 2
+                labels = {'measured data', 'model', 'forward convolution'};
+            case 3
+                labels = {'synthetic data', 'ground truth', 're-convolution', 'reconstruction'};
         end
     end
 

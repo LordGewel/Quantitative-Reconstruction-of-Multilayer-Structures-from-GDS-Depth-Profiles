@@ -1,25 +1,44 @@
-function ui_snapshot()
-%UI_SNAPSHOT Headless layout check: create app, dump window geometry, export PNG.
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
+function ui_snapshot(outputDir)
+%UI_SNAPSHOT Capture all three modules after running their public examples.
+if nargin == 0
+    outputDir = test_output_dir();
+end
+if ~isfolder(outputDir)
+    mkdir(outputDir);
+end
+design = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(design, 'src'));
 
-ss  = get(groot, 'ScreenSize');
 app = GDS_Deconv_Tool();
+cleanup = onCleanup(@() delete(app.fig));
+app.fig.WindowState = 'maximized';
 pause(2);
+fprintf('Screen size: [%g %g %g %g]\n', get(groot, 'ScreenSize'));
+fprintf('Figure position: [%g %g %g %g]\n', app.fig.Position);
+fprintf('Application window: %s\n', app.fig.Name);
 
-fprintf('ScreenSize        : [%g %g %g %g]\n', ss);
-fprintf('Figure Position   : [%g %g %g %g]\n', app.fig.Position);
-fprintf('Figure inner size : %g x %g\n', app.fig.InnerPosition(3), app.fig.InnerPosition(4));
+[depth, intensity] = load_sample_profile();
+app.loadDirect(depth, intensity, 'sample_data.xlsx');
+capture(1, app.tabExp, 'Real-data GDMS (M1)', 'experimental_deconvolution');
+capture(2, app.tabFit, 'Forward model comparison (M2)', 'forward_model_comparison');
+capture(3, app.tabSim, '3 nm simulation (M3)', 'simulation');
+fprintf('UI SNAPSHOT: PASS\n');
 
-out = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/ui_tab1.png';
-exportapp(app.fig, out);
-fprintf('exported: %s\n', out);
-
-app.tg.SelectedTab = app.tabSim;
-pause(0.5);
-exportapp(app.fig, 'D:/ZZ AI_Tool_Cache/GDS-Deconv/ui_tab3.png');
-fprintf('exported: ui_tab3.png\n');
-
-delete(app.fig);
-fprintf('UI SNAPSHOT: OK\n');
+    function capture(index, tab, preset, name)
+        app.tg.SelectedTab = tab;
+        control = app.ui.preset{index};
+        control.Value = preset;
+        control.ValueChangedFcn(control, []);
+        button = app.ui.runs(index).btnRun;
+        button.ButtonPushedFcn(button, []);
+        status = strjoin(app.panels(index).txtStatus.Value, newline);
+        assert(contains(status, sprintf('M%d done', index)), '%s', status);
+        drawnow;
+        pause(0.5);
+        versionName = strrep(app.version, '.', '_');
+        file = fullfile(outputDir, sprintf('GDS_Deconv_%s_%s.png', versionName, name));
+        exportapp(app.fig, file);
+        assert(isfile(file), 'Screenshot was not generated: %s.', file);
+        fprintf('Exported %s\n', file);
+    end
 end

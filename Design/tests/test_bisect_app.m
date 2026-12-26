@@ -1,8 +1,7 @@
 function test_bisect_app()
 %TEST_BISECT_APP Verify container chain + rendered content after the fix.
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
-cache = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/';
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'src'));
+cache = test_output_dir();
 
 app = GDS_Deconv_Tool();
 drawnow;  pause(2);
@@ -27,7 +26,7 @@ tabs = [app.tabExp, app.tabFit, app.tabSim];
 for t = 1:3
     app.tg.SelectedTab = tabs(t);
     drawnow;  pause(0.8);
-    f = sprintf('%sfix_tab%d.png', cache, t);
+    f = fullfile(cache, sprintf('fix_tab%d.png', t));
     exportapp(app.fig, f);
     img = double(imread(f));
     [h, ~, ~] = size(img);

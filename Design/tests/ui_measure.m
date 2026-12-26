@@ -1,21 +1,19 @@
 function ui_measure()
 %UI_MEASURE All-tabs layout check: panel positions, RUN visibility, PNG size.
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'src'));
 
 app = GDS_Deconv_Tool();
 drawnow;  pause(2);
 
 tabs = [app.tabExp, app.tabFit, app.tabSim];
-names = {'tab1 ExpDeconv', 'tab2 ForwardFit', 'tab3 Simulation'};
 for t = 1:3
     app.tg.SelectedTab = tabs(t);
     drawnow;  pause(0.8);
-    gp = panelOf(app.ui.reg(t).ddMode);               % reg panel of this tab
-    fprintf('%s : reg panel h=%g top=%g | RUN bottom=%g | figH=%g\n', ...
-        names{t}, gp.Position(4), absTop(gp), absBottom(app.ui.reg(t).btnRun), ...
+    gp = panelOf(app.ui.lay(t).tbl);
+    fprintf('%s : layer panel h=%g top=%g | RUN bottom=%g | figH=%g\n', ...
+        tabs(t).Title, gp.Position(4), absTop(gp), absBottom(app.ui.runs(t).btnRun), ...
         app.fig.InnerPosition(4));
-    out = sprintf('D:/ZZ AI_Tool_Cache/GDS-Deconv/ui_v02_tab%d.png', t);
+    out = fullfile(test_output_dir(), sprintf('ui_measure_tab%d.png', t));
     exportapp(app.fig, out);
     info = imfinfo(out);
     fprintf('   exported %dx%d px -> %s\n', info.Width, info.Height, out);

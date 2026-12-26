@@ -68,8 +68,8 @@ fprintf('RENDER BISECT: DONE\n');
 end
 
 function rep(name, fig, G, expTop, expBot)
-out = sprintf('D:/ZZ AI_Tool_Cache/GDS-Deconv/render_%s.png', ...
-    strrep(name, ' ', '_'));
+out = fullfile(test_output_dir(), sprintf('render_%s.png', ...
+    strrep(name, ' ', '_')));
 exportapp(fig, out);
 pim = double(imread(out));
 [py, px] = find(all(abs(pim - G) < 25, 3));

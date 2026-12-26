@@ -1,6 +1,6 @@
 function ui_pixels()
 %UI_PIXELS Objective pixel check of exported app screenshots.
-f = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/ui_v02_tab1.png';
+f = fullfile(test_output_dir(), 'ui_measure_tab1.png');
 img = double(imread(f));                              % height x width x 3 (y down)
 [h, w, ~] = size(img);
 fprintf('%s : %dx%d\n', f, w, h);
@@ -12,8 +12,8 @@ fprintf('background color : [%d %d %d]\n', bg(1), bg(2), bg(3));
 diffRow = mean(any(abs(img - bg) > 10, 3), 2);        % frac of non-bg px per row
 prof = round(movmean(diffRow, 20) * 100);
 fprintf('row-content profile (%% of row that is non-bg, every 20 rows):\n');
-fprintf('  row %3d : %s\n', 1:20:h, strjoin(arrayfun(@num2str, prof(1:20:end), ...
-    'UniformOutput', false), ' '));
+rows = 1:20:h;
+fprintf('  row %3d : %d%%\n', [rows; prof(rows).']);
 
 % ---- green RUN / pink Stop pixels ----
 [ry, rx] = find(all(abs(img - reshape([217 255 217], 1, 1, 3)) < 14, 3));
@@ -26,13 +26,13 @@ else, fprintf('pink (Stop) px  : count=%d, rows %d..%d, cols %d..%d\n', ...
     numel(sy), min(sy), max(sy), min(sx), max(sx)); end
 
 % ---- white panel blocks (panels are white-ish, bg is 240 gray) ----
-white = mean(img, 3) > 250 & diffRow > 0.5;
+white = mean(mean(img, 3) > 250, 2) > 0.5 & diffRow > 0.5;
 wr = find(white);
 if ~isempty(wr)
-    d = diff([0; wr; numel(wr)+1]);                    % contiguous blocks
-    edges = [wr([true; d(1:end-1) > 30]) - 15, min(wr([true; d(1:end-1) > 30]) + 45, h)];
+    starts = wr([true; diff(wr) > 30]);
+    edges = [max(starts - 15, 1), min(starts + 45, h)];
     fprintf('white row blocks (panel interiors):\n');
-    fprintf('  rows %4d..%4d\n', edges(:,1), edges(:,2));
+    fprintf('  rows %4d..%4d\n', edges.');
 end
 fprintf('total rows with >2%% content: %d of %d\n', nnz(diffRow > 0.02), h);
 end

@@ -1,7 +1,7 @@
 function verify_fixes()
 %VERIFY_FIXES user-reported issues: (1) engine path, (2) +/-Layer clipped,
 % (3) reg labels renamed. Simulates the user's session: only src on path.
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');   % NOT engine/
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'src'));   % NOT engine/
 
 app = GDS_Deconv_Tool();          % internal addpath must make engine visible
 drawnow;  pause(2);
@@ -13,14 +13,17 @@ left = app.ui.lay(1).tbl.Parent.Parent.Parent;
 tot = 0;  kids = left.Children;
 for i = 1:numel(kids), tot = tot + kids(i).Position(4); end
 content = tot + 5*(numel(kids)-1);
-fprintf('user-screen layout: content=%g, viewport=%g -> %s\n', ...
-    content, left.Position(4), tf(content <= left.Position(4)));
+fprintf('user-screen layout: content=%g, viewport=%g, scrollable=%s\n', ...
+    content, left.Position(4), left.Scrollable);
 fprintf('layers panel h=%g (table row 126)\n', ...
     app.ui.lay(1).tbl.Parent.Parent.Position(4));
 
 % (1) engine reachable without manual path setup
 ok = exist('build_layers', 'file') == 2;
 fprintf('engine on path after launch : %s\n', tf(ok));
+f = content <= left.Position(4) || strcmp(left.Scrollable, 'on');
+ok = ok && f;
+fprintf('controls fit or can scroll : %s\n', tf(f));
 
 % (2) +/-Layer button row fully inside the Layer Structure panel
 g  = app.ui.lay(1);
@@ -38,12 +41,13 @@ ok = ok && f;
 fprintf('status textarea  : h=%g y=%g -> %s\n', ta.Position(4), ta.Position(2), tf(f));
 
 % (4) export for visual label check (reg panel crop, 4x zoom)
-exportapp(app.fig, 'D:/ZZ AI_Tool_Cache/GDS-Deconv/userfix_tab1.png');
-img = double(imread('D:/ZZ AI_Tool_Cache/GDS-Deconv/userfix_tab1.png'));
+exportapp(app.fig, fullfile(test_output_dir(), 'userfix_tab1.png'));
+img = double(imread(fullfile(test_output_dir(), 'userfix_tab1.png')));
 imwrite(uint8(imresize(img(500:700, 1:575, :), 3, 'nearest')), ...
-    'D:/ZZ AI_Tool_Cache/GDS-Deconv/userfix_reg_zoom.png');
+    fullfile(test_output_dir(), 'userfix_reg_zoom.png'));
 delete(app.fig);
 fprintf('VERIFY FIXES: %s\n', tf(ok));
+assert(ok, 'VERIFY FIXES: FAIL');
 end
 
 function y = absBottom(h)

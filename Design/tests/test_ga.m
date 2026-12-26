@@ -1,25 +1,24 @@
 function test_ga()
 %TEST_GA Validate GA optimizer mechanics + convergence on paper dataset.
-%   Plan Step 3 acceptance:
+%   Checks:
 %     - returned (alpha, beta) inside the search range
 %     - best-fitness trace monotonically non-decreasing (elitism)
-%     - best RMSE in the same ballpark as paper manual params
-%       (real_1 second-conv error with manual params = 5.12 %)
+%     - CRAS-stage re-convolution RMSE below the test threshold
 %   Small population/generations keep runtime ~1 min (full settings are a
 %   GUI runtime choice).
 
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
-R = load('D:\ZZ AI_Tool_Cache\GDS-Deconv\ref_mat\case_D_real_1.mat');
+design = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(design, 'src', 'engine'));
+[depth, intensity] = load_sample_profile();
 
 inddis = 1;
 wide   = 495.7;
-A  = R.A;                 % CRAS matrix from reference case
-dt = R.data;              % preprocessed experimental profile
+[~, dt] = preprocess_data(depth, intensity, inddis);
+A = cras_matrix(6, 1.11, 2, inddis, numel(dt));  % case D physical parameters
 
 % fitness: CRAS-stage deconv (20 Newton gens, no early stop -- as CalFitness)
 fitCRAS = @(a, b) ga_fit_cras(A, dt, a, b, inddis, wide);
 
-rng(0);                                                   % seed via opts below
 [bp, info] = ga_optimize(fitCRAS, struct( ...
     'N', 10, 'iter', 6, ...
     'range', [0.01 0.5; 0.01 0.3], ...
@@ -37,7 +36,7 @@ fprintf('range check:            %s\n', tf(ok));
 mono = all(diff(info.bestTrace) >= -1e-15);
 ok = ok && mono;
 fprintf('best-trace monotone:    %s\n', tf(mono));
-% 3. RMSE sane (< 10 %, paper manual = 5.12 %)
+% 3. CRAS-stage re-convolution RMSE below the test threshold
 ok = ok && info.bestRMSE < 10;
 fprintf('RMSE < 10%%:             %s (%.4g%%)\n', tf(info.bestRMSE<10), info.bestRMSE);
 % 4. GA beats a random bad individual
@@ -45,7 +44,8 @@ fr = fitCRAS(0.5, 0.3);   % corner of the range
 ok = ok && info.bestFitness > fr;
 fprintf('beats range corner:     %s\n', tf(info.bestFitness > fr));
 
-if ok, fprintf('\nGA TEST: PASS\n'); else, fprintf('\nGA TEST: FAIL\n'); end
+assert(ok, 'GA TEST: FAIL');
+fprintf('\nGA TEST: PASS\n');
 end
 
 function f = ga_fit_cras(A, tvg, a, b, inddis, wide)

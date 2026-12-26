@@ -1,7 +1,6 @@
 function ui_fit_check()
 %UI_FIT_CHECK 3rd-column fields must sit inside their grid (no clipping).
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'src'));
 app = GDS_Deconv_Tool();
 drawnow;  pause(2);
 
@@ -19,7 +18,7 @@ ok = ok & f;
 fprintf('reg  bMax : [%g .. %g]  ig w=%g  -> %s\n', ...
     e2.Position(1), e2.Position(1)+e2.Position(3), e2.Parent.Position(3), pass(f));
 
-exportapp(app.fig, 'D:/ZZ AI_Tool_Cache/GDS-Deconv/fix_final.png');
+exportapp(app.fig, fullfile(test_output_dir(), 'fix_final.png'));
 delete(app.fig);
 fprintf('FIT CHECK: %s\n', pass(ok));
 end

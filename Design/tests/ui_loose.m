@@ -1,6 +1,6 @@
 function ui_loose()
 %UI_LOOSE Loose-color search for RUN/Stop buttons + crop bottom-left strip.
-f = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/fix_tab1.png';
+f = fullfile(test_output_dir(), 'fix_tab1.png');
 img = double(imread(f));
 [h, w, ~] = size(img);
 
@@ -20,7 +20,7 @@ if ~isempty(py2)
 end
 
 % crop the whole left column (x 0..575) and the bottom strip of it
-imwrite(uint8(img(:, 1:575, :)), 'D:/ZZ AI_Tool_Cache/GDS-Deconv/fix_left_col.png');
-imwrite(uint8(img(end-220:end, 1:575, :)), 'D:/ZZ AI_Tool_Cache/GDS-Deconv/fix_left_bottom.png');
+imwrite(uint8(img(:, 1:575, :)), fullfile(test_output_dir(), 'fix_left_col.png'));
+imwrite(uint8(img(end-220:end, 1:575, :)), fullfile(test_output_dir(), 'fix_left_bottom.png'));
 fprintf('crops saved\n');
 end

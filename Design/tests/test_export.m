@@ -1,7 +1,7 @@
 function test_export()
-%TEST_EXPORT v0.3 features: curve memory, GA gating, legend toggle, exports.
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src');   % NOT engine/
-cache = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/';
+%TEST_EXPORT Checks curve memory, GA gating, legend toggle, exports.
+addpath(fullfile(fileparts(fileparts(mfilename('fullpath'))), 'src'));   % NOT engine/
+cache = test_output_dir();
 ok = true;
 
 app = GDS_Deconv_Tool();
@@ -41,7 +41,7 @@ f = ~isempty(lgd) && ~isempty(lgd.ItemHitFcn);
 ok = ok && f;  fprintf('legend toggle     : %s\n', tf(f));
 
 % --- xlsx export via hook (3 of 4 curves) ---
-x = [cache, 'export_test.xlsx'];
+x = fullfile(cache, 'export_test.xlsx');
 app.exportDirect(3, [1 2 4], x);
 T = readtable(x, 'VariableNamingRule', 'preserve');
 f = isequal(T.Properties.VariableNames, ...
@@ -51,12 +51,13 @@ ok = ok && f;  fprintf('xlsx export       : %s (%d rows x %d cols)\n', ...
     tf(f), height(T), width(T));
 
 % --- plot png export ---
-exportgraphics(app.panels(3).ax, [cache, 'export_test.png'], 'Resolution', 100);
-f = exist([cache, 'export_test.png'], 'file') == 2;
+exportgraphics(app.panels(3).ax, fullfile(cache, 'export_test.png'), 'Resolution', 100);
+f = exist(fullfile(cache, 'export_test.png'), 'file') == 2;
 ok = ok && f;  fprintf('png export        : %s\n', tf(f));
 
 delete(app.fig);
-if ok, fprintf('EXPORT TEST: PASS\n'); else, fprintf('EXPORT TEST: FAIL\n'); end
+assert(ok, 'EXPORT TEST: FAIL');
+fprintf('EXPORT TEST: PASS\n');
 end
 
 function s = tf(x)

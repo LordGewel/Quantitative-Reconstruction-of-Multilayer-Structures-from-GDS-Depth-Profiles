@@ -2,10 +2,20 @@ function test_deconv_parity()
 %TEST_DECONV_PARITY Verify the full two-step deconvolution pipeline against
 %   the original MRI_CRA_total_final_real_1.m (case D reference).
 %   Compares data preprocessing, matrices, both deconvolution stages,
-%   second convolution, errors and iteration counts.
+%   second convolution and iteration counts.
 
-addpath('D:\AAA AI Project\Paper APP_GDS Deconv\src\engine');
-R = load('D:\ZZ AI_Tool_Cache\GDS-Deconv\ref_mat\case_D_real_1.mat');
+design = fileparts(fileparts(mfilename('fullpath')));
+addpath(fullfile(design, 'src', 'engine'));
+refMat = getenv('GDS_DECONV_REFERENCE_DIR');
+refSrc = getenv('GDS_DECONV_REFERENCE_SOURCE_DIR');
+refFile = fullfile(refMat, 'case_D_real_1.mat');
+dataFile = fullfile(refSrc, 'paper_data.xlsx');
+if isempty(refMat) || ~isfile(refFile) || isempty(refSrc) || ~isfile(dataFile)
+    fprintf(['DECONV PARITY TEST: SKIPPED (requires case_D_real_1.mat in ' ...
+             'GDS_DECONV_REFERENCE_DIR and paper_data.xlsx in GDS_DECONV_REFERENCE_SOURCE_DIR)\n']);
+    return;
+end
+R = load(refFile);
 tol = 1e-10;
 
 % --- parameters of MRI_CRA_total_final_real_1.m ---
@@ -25,7 +35,7 @@ c  = mri_matrix(w, lambda, sigma0, sigmak, sigmac, cons, 'linear', inddis, n);
 A  = cras_matrix(b, p, q, inddis, n);
 I_MRI = c*y*inddis;
 
-T = readtable('D:/ZZ AI_Tool_Cache/GDS-Deconv/ref_src/paper_data.xlsx');
+T = readtable(dataFile);
 [~, dataI] = preprocess_data(T{:,8}, T{:,9}, inddis);
 
 [fCRAS, infoC] = deconv_step(A, dataI, alfa_CRAS, belta_CRAS, inddis, wide, MAXGEN, true, false);
@@ -53,9 +63,6 @@ fprintf('  iter CRAS: ref=%d mine=%d   iter MRI: ref=%d mine=%d\n', ...
         R.num_deconv_CRAS, infoC.genRun, R.num_deconv_MRI, infoM.genRun);
 okAll = okAll && (R.num_deconv_CRAS == infoC.genRun) && (R.num_deconv_MRI == infoM.genRun);
 
-if okAll
-    fprintf('\nDECONV PARITY TEST: PASS (tol=%.0e)\n', tol);
-else
-    fprintf('\nDECONV PARITY TEST: FAIL\n');
-end
+assert(okAll, 'DECONV PARITY TEST: FAIL');
+fprintf('\nDECONV PARITY TEST: PASS (tol=%.0e)\n', tol);
 end

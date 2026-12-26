@@ -27,7 +27,7 @@ else
 end
 
 % ---- 2) exportapp PNG ----
-out = 'D:/ZZ AI_Tool_Cache/GDS-Deconv/dpi_test.png';
+out = fullfile(test_output_dir(), 'dpi_test.png');
 exportapp(fig, out);
 pim = double(imread(out));
 [py, px2] = find(all(abs(pim - G) < 25, 3));
